@@ -86,6 +86,41 @@ def combine_results(linear, validation_size):
     return table
 
 
+def add_normalized_metrics(table, validation_mean):
+    """Add percentage errors and signed percentage changes from the baseline.
+
+    All rows use the full-validation mean and hourly mean baseline. Weekday-
+    and weekend-only rows remain subgroup diagnostics: their errors cover
+    different observations and are not like-for-like baseline comparisons.
+    """
+    if not np.isfinite(validation_mean) or validation_mean <= 0:
+        raise ValueError("Mean validation demand must be finite and positive.")
+
+    table = table.copy()
+    baseline = table.loc[table["Model"] == HOURLY_BASELINE_NAME]
+    if len(baseline) != 1:
+        raise ValueError("Expected exactly one hourly mean baseline row.")
+
+    for metric in ("MAE", "RMSE"):
+        normalized_column = f"Normalized {metric} (%)"
+        table[normalized_column] = 100 * table[metric] / validation_mean
+        baseline_normalized = (
+            100 * baseline.iloc[0][metric] / validation_mean
+        )
+        # Relative change, not a percentage-point difference. Negative is better.
+        # A zero baseline error makes relative percentage changes undefined.
+        if not np.isfinite(baseline_normalized) or baseline_normalized < 0:
+            raise ValueError(f"Baseline {metric} must be finite and nonnegative.")
+        table[f"Normalized {metric} Change vs Baseline (%)"] = (
+            100 * (table[normalized_column] - baseline_normalized)
+            / baseline_normalized
+            if baseline_normalized > 0
+            else np.nan
+        )
+
+    return table
+
+
 def plot_comparison(table):
     table = table.sort_values("MAE")
     y = np.arange(len(table))
@@ -217,6 +252,10 @@ def main():
         linear,
         len(experiment.validation),
     )
+
+    validation_mean = experiment.y_validation.mean()
+    comparison = add_normalized_metrics(comparison, validation_mean)
+    linear = add_normalized_metrics(linear, validation_mean)
 
     comparison.to_csv(
         RESULTS / "model_comparison.csv",
