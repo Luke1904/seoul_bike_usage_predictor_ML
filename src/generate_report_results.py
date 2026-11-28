@@ -8,6 +8,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from sklearn.ensemble import RandomForestRegressor
+
+from evaluation import calculate_metrics
 from experiment import BikeDemandExperiment
 from models import (
     TARGET,
@@ -23,6 +26,14 @@ from models import (
     RF_CALENDAR_WEATHER_FEATURES_NAME,
     RF_CALENDAR_SEASONS_FEATURES_NAME,
     RF_RESULT_NAMES,
+    CATEGORICAL_FEATURES,
+    CALENDAR_FEATURES_WITHOUT_SEASONS,
+    CALENDAR_FEATURES_WITH_SEASONS,
+    WEATHER_FEATURES,
+    fit_hourly_baseline,
+    predict_hourly_baseline,
+    fit_weather_model_with_seasons,
+    predict_weather_model_with_seasons,
 )
 
 
@@ -89,12 +100,12 @@ def combine_results(linear, validation_size):
 def add_normalized_metrics(table, validation_mean):
     """Add percentage errors and signed percentage changes from the baseline.
 
-    All rows use the full-validation mean and hourly mean baseline. Weekday-
+    All rows use the full evaluation-set mean and hourly mean baseline. Weekday-
     and weekend-only rows remain subgroup diagnostics: their errors cover
     different observations and are not like-for-like baseline comparisons.
     """
     if not np.isfinite(validation_mean) or validation_mean <= 0:
-        raise ValueError("Mean validation demand must be finite and positive.")
+        raise ValueError("Mean evaluation demand must be finite and positive.")
 
     table = table.copy()
     baseline = table.loc[table["Model"] == HOURLY_BASELINE_NAME]
@@ -118,6 +129,98 @@ def add_normalized_metrics(table, validation_mean):
             else np.nan
         )
 
+    return table
+
+
+def examination_test_set(experiment=None):
+    """Evaluate only the three selected models on the reserved November data.
+
+    Refit the calendar/weather/seasons linear model and the calendar/seasons
+    and calendar/weather forests on the original training period. Reuse saved
+    forest hyperparameters without tuning on November. The hourly baseline is
+    evaluated only to compute relative changes and is excluded from the CSV.
+    """
+    if experiment is None:
+        experiment = BikeDemandExperiment(DATA_PATH)
+    train = experiment.train
+    test = experiment.test
+    if test.empty:
+        raise ValueError("The reserved test set is empty.")
+
+    rows = []
+
+    def record(model_name, family, data, predictions):
+        mae, rmse = calculate_metrics(data[TARGET], predictions)
+        rows.append({
+            "Model": model_name,
+            "Family": family,
+            "MAE": mae,
+            "RMSE": rmse,
+            "Test Observations": len(data),
+        })
+
+    baseline = fit_hourly_baseline(train)
+    record(
+        HOURLY_BASELINE_NAME,
+        "Baseline",
+        test,
+        predict_hourly_baseline(baseline, test),
+    )
+
+    linear_model = fit_weather_model_with_seasons(train)
+    record(
+        CALENDAR_WEATHER_SEASONS_CYCLICAL_NAME,
+        "Cyclical linear regression",
+        test,
+        predict_weather_model_with_seasons(linear_model, test),
+    )
+
+    rf_results = pd.read_csv(RESULTS / "rf_results.csv")
+    feature_sets = {
+        RF_CALENDAR_WEATHER_FEATURES_NAME:
+            CALENDAR_FEATURES_WITHOUT_SEASONS + WEATHER_FEATURES,
+        RF_CALENDAR_SEASONS_FEATURES_NAME: CALENDAR_FEATURES_WITH_SEASONS,
+    }
+    for feature_name, features in feature_sets.items():
+        saved = rf_results.loc[
+            (rf_results["Model"] == RANDOM_FOREST_MODEL_FAMILY)
+            & (rf_results["Features"] == feature_name)
+        ]
+        if len(saved) != 1:
+            raise ValueError(f"Expected one saved forest configuration: {feature_name}")
+        params = saved.iloc[0]
+        categorical = [c for c in CATEGORICAL_FEATURES if c in features]
+        x_train = pd.get_dummies(train[features], columns=categorical)
+        x_test = pd.get_dummies(test[features], columns=categorical).reindex(
+            columns=x_train.columns, fill_value=0,
+        )
+        # Match the fitting settings in random_forest.py; do not rerun tuning.
+        model = RandomForestRegressor(
+            n_estimators=100,
+            random_state=42,
+            n_jobs=-1,
+            max_depth=(
+                None if pd.isna(params["max_depth"])
+                else int(params["max_depth"])
+            ),
+            max_features=float(params["max_features"]),
+            min_samples_leaf=int(params["min_samples_leaf"]),
+        )
+        model.fit(x_train, train[TARGET])
+        record(
+            RF_RESULT_NAMES[feature_name],
+            "Cyclical random forest regression",
+            test,
+            model.predict(x_test),
+        )
+
+    table = add_normalized_metrics(pd.DataFrame(rows), test[TARGET].mean())
+    # Keep the baseline internal; rank and export only the selected models.
+    table = table.loc[table["Model"] != HOURLY_BASELINE_NAME]
+    table = table.sort_values("MAE").reset_index(drop=True)
+    table.insert(0, "MAE Rank", np.arange(1, len(table) + 1))
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    table.to_csv(RESULTS / "model_comparison_test.csv", index=False)
     return table
 
 
@@ -271,6 +374,9 @@ def main():
     plot_week(experiment.validation, predictions)
 
     print(comparison.round(2).to_string(index=False))
+    test_comparison = examination_test_set(experiment)
+    print("\nNovember 2018 test performance")
+    print(test_comparison.round(2).to_string(index=False))
     print(f"\nResults written to {RESULTS}")
 
 
