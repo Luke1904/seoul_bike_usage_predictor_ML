@@ -98,7 +98,7 @@ def combine_results(linear, validation_size):
 
 
 def add_normalized_metrics(table, validation_mean):
-    """Add percentage errors and signed percentage changes from the baseline.
+    """Add normalized errors and baseline-minus-model percentage-point improvements.
 
     All rows use the full evaluation-set mean and hourly mean baseline. Weekday-
     and weekend-only rows remain subgroup diagnostics: their errors cover
@@ -118,15 +118,12 @@ def add_normalized_metrics(table, validation_mean):
         baseline_normalized = (
             100 * baseline.iloc[0][metric] / validation_mean
         )
-        # Relative change, not a percentage-point difference. Negative is better.
-        # A zero baseline error makes relative percentage changes undefined.
+        # Baseline minus model, in percentage points: positive means improvement.
+        # This absolute difference remains defined when baseline error is zero.
         if not np.isfinite(baseline_normalized) or baseline_normalized < 0:
             raise ValueError(f"Baseline {metric} must be finite and nonnegative.")
-        table[f"Normalized {metric} Change vs Baseline (%)"] = (
-            100 * (table[normalized_column] - baseline_normalized)
-            / baseline_normalized
-            if baseline_normalized > 0
-            else np.nan
+        table[f"Normalized {metric} Improvement vs Baseline (pp)"] = (
+            baseline_normalized - table[normalized_column]
         )
 
     return table
@@ -138,7 +135,7 @@ def examination_test_set(experiment=None):
     Refit the calendar/weather/seasons linear model and the calendar/seasons
     and calendar/weather forests on the original training period. Reuse saved
     forest hyperparameters without tuning on November. The hourly baseline is
-    evaluated only to compute relative changes and is excluded from the CSV.
+    evaluated to compute normalized error improvements for the selected models.
     """
     if experiment is None:
         experiment = BikeDemandExperiment(DATA_PATH)
@@ -215,8 +212,6 @@ def examination_test_set(experiment=None):
         )
 
     table = add_normalized_metrics(pd.DataFrame(rows), test[TARGET].mean())
-    # Keep the baseline internal; rank and export only the selected models.
-    table = table.loc[table["Model"] != HOURLY_BASELINE_NAME]
     table = table.sort_values("MAE").reset_index(drop=True)
     table.insert(0, "MAE Rank", np.arange(1, len(table) + 1))
     RESULTS.mkdir(parents=True, exist_ok=True)

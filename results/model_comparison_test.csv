@@ -1,4 +1,5 @@
-MAE Rank,Model,Family,MAE,RMSE,Test Observations,Normalized MAE (%),Normalized MAE Change vs Baseline (%),Normalized RMSE (%),Normalized RMSE Change vs Baseline (%)
-1,Calendar + Weather + Seasons Cyclical Linear Regression,Cyclical linear regression,234.98554536840396,320.5091004509689,648,32.69609812841024,11.902845848784073,44.59592177452473,4.1506186692075735
-2,Calendar + Weather Cyclical Random Forest Regressor,Cyclical random forest regression,272.7756172839506,366.48318303719486,648,37.95424240146871,29.898916992437023,50.99279658334008,19.09006699491017
-3,Calendar + Seasons Cyclical Random Forest Regressor,Cyclical random forest regression,383.25331173961274,525.5928907480173,648,53.32620723130435,82.5096781906163,73.13146306318568,70.7933555163355
+MAE Rank,Model,Family,MAE,RMSE,Test Observations,Normalized MAE (%),Normalized MAE Improvement vs Baseline (pp),Normalized RMSE (%),Normalized RMSE Improvement vs Baseline (pp)
+1,Hourly Mean Baseline,Baseline,209.99067859806112,307.7361465023427,648,29.21829009835277,0.0,42.81868158283888,0.0
+2,Calendar + Weather + Seasons Cyclical Linear Regression,Cyclical linear regression,234.98554536840396,320.5091004509689,648,32.69609812841024,-3.4778080300574707,44.59592177452473,-1.7772401916858556
+3,Calendar + Weather Cyclical Random Forest Regressor,Cyclical random forest regression,272.7756172839506,366.48318303719486,648,37.95424240146871,-8.73595230311594,50.99279658334008,-8.174115000501203
+4,Calendar + Seasons Cyclical Random Forest Regressor,Cyclical random forest regression,383.2533117396126,525.5928907480173,648,53.32620723130433,-24.10791713295156,73.13146306318568,-30.3127814803468
